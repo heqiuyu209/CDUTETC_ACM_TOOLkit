@@ -87,10 +87,38 @@ nav a:hover,nav button:hover{background:#e9f1fc}
 #found div{border-top:1px solid var(--line);padding-top:10px}
 #advanced,#results details{border-top:1px solid var(--line);padding-top:12px}
 #command{background:#122d50;color:white}
-.formal:enabled{border-color:#b34d36;color:#a73f27}
+#private{scroll-margin-top:12px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 #setup .check{margin-top:2px}
 #setup .bar{margin:10px 0}
 #setup .card{padding:24px}
 @media(max-width:870px){nav a{white-space:nowrap}nav button,nav a{padding:10px}}
 @media(max-width:590px){.pair{display:block}#setup .card{padding:16px}}
+
+.plan-strip{margin:20px 0;overflow-wrap:anywhere}
+#versions .card{margin:10px 0;padding:15px 20px}
+#versions p{margin:4px 0 0}
+#healthList>div{display:grid;grid-template-columns:auto minmax(130px,22%) 1fr;align-items:start;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+#healthList p{margin:0}
+#healthSummary,#edition{font-weight:600;color:var(--blue)}
+.pill.ok,#verdict.ok{background:#dcf6ec;color:#136049}
+.pill.manual,.pill.silver{background:#eaf0f6;color:#40556f}
+.pill.warn{padding:4px 10px;margin:0}
+.pill.warn,.pill.gold,#verdict.warn{background:#fff1ce;color:#80520a}
+.pill.error{background:#ffebe6;color:#ad3320}
+.pill.bronze{background:#f8e4d6;color:#80421c}
+#podium{margin:10px 0 14px}
+#approval{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#f2f7ff;border-radius:10px;padding:12px 16px}
+#approval label,.start-row label{display:flex;align-items:center;gap:9px;margin:0}
+#confirmId{width:150px}
+#display{width:78px}
+.start-row,.exports{margin-top:17px}
+.exports{padding-top:17px;border-top:1px solid var(--line)}
+#differences{max-height:230px;overflow:auto}
+#show .card{margin-bottom:14px}
+@media(max-width:590px){
+ #healthList>div{grid-template-columns:auto 1fr;gap:6px}
+ #healthList p{grid-column:1/-1}
+ #approval label{flex-wrap:wrap}
+ .start-row .space,.exports .space{display:none}
+}

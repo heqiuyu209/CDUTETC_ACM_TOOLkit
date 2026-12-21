@@ -132,14 +132,14 @@ class DeskTests(unittest.TestCase):
         self.tool.java = "java"
         with patch.object(self.tool, "ready", return_value=True):
             rep = self.tool.prepare({}, sample())
-            body = dict(revision=rep["revision"], display=2, confirm="practice", executable="ignored")
+            body = dict(revision=rep["revision"], display=2, reviewed=True, confirm="practice", executable="ignored")
             with self.assertRaises(ValueError):
                 self.tool.action("present", body)
             self.tool.engine = dict(differences=[{"id": "a"}])
             with self.assertRaises(ValueError):
                 self.tool.action("present", body)
             self.tool.engine["differences"] = []
-            for invalid in (dict(confirm="other"), dict(display=0), dict(display="2 && ignored")):
+            for invalid in (dict(reviewed=False), dict(confirm="other"), dict(display=0), dict(display="2 && ignored")):
                 with self.assertRaises(ValueError):
                     self.tool.action("present", {**body, **invalid})
             launch.assert_not_called()
@@ -165,7 +165,7 @@ class DeskTests(unittest.TestCase):
                 self.assertFalse(rep["formal"])
                 self.tool.engine = dict(differences=[])
                 with self.assertRaises(ValueError):
-                    self.tool.action("present", dict(rep, confirm="practice"))
+                    self.tool.action("present", dict(rep, reviewed=True, confirm="practice"))
                 self.tool.action("rehearse", rep)
                 self.assertIn("--test", launch.call_args.args[0])
 

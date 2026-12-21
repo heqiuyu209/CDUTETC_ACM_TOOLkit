@@ -24,6 +24,7 @@ scoreboard*.json
 *.jsonl
 *.tsv
 *.csv
+*.xlsx
 *.zip
 *.har
 resolver-*/

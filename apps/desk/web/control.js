@@ -192,7 +192,8 @@ async function contests() {
   try {
     const result = await api('status');
     $('source').textContent = !result.live ? '模拟赛' : result.healthy ? '同步正常' : '同步异常';
-    const current = $('contest').value;
+    const current = $('contest').value || (!$('contest').dataset.loaded && result.selected);
+    $('contest').dataset.loaded='1';
     $('contest').replaceChildren(new Option('自动选场', ''), ...result.contests.map(c => new Option(c.label, c.id)));
     if (current) {
       if (![...$('contest').options].some(o => o.value === current)) $('contest').add(new Option('场次不可用', current));
@@ -203,6 +204,19 @@ async function contests() {
   }
 }
 
+$('savePlan').onclick = async () => {
+  const name = prompt('保存各教室已投放的节目、素材和接入配置。未投放的轮播草稿与定时任务不保存。请输入方案名');
+  if (!name?.trim()) return;
+  $('savePlan').disabled = true;
+  try {
+    const saved = await api('save-plan', {name:name.trim(), contest:$('contest').value});
+    feedback('已保存「' + saved.name + '」。可在赛务台的比赛方案中恢复。');
+  } catch (error) {
+    feedback(error.message, true);
+  } finally {
+    $('savePlan').disabled = false;
+  }
+};
 $('all').onchange = () => {
   for (const card of cards.values()) card.querySelector('input').checked = $('all').checked;
   targets();

@@ -10,7 +10,7 @@ from apps.rules import contest_rule, group_info, is_star, rank_tabs
 
 
 FIELDS = {
-    "contest": "id name formal_name start_time duration scoreboard_freeze_duration scoreboard_type penalty_time",
+    "contest": "id shortname cid name formal_name start_time duration scoreboard_freeze_duration scoreboard_type penalty_time",
     "judgement-types": "id name penalty solved",
     "languages": "id name",
     "problems": "id label name ordinal color rgb test_data_count time_limit",
@@ -234,6 +234,9 @@ def _awards(db, teams, first, options, report):
 
 
 def _export(db, selected, output):
+    contest = next(iter(db["contest"].values()))
+    contest.pop("shortname", None)
+    contest.pop("cid", None)
     db["teams"] = {tid: db["teams"][tid] for tid in selected}
     refs = set()
     groups = set()
@@ -265,7 +268,23 @@ def _export(db, selected, output):
         tmp.unlink(missing_ok=True)
 
 
-def prepare(source: Path, cfg: dict, options: dict, dest: Path) -> dict:
+def star_results(source, cfg, scope):
+    db, _ = _read(source)
+    contest = next(iter(db["contest"].values()))
+    kind = contest_rule(contest, cfg).get("kind", "custom")
+    audit = dict(blocking=[], warnings=[])
+    entries = _select(db, cfg, "all", kind, audit)
+    stars = {k: t for k, t in entries.items() if t["star"] and
+             (scope in ("official", "all") or scope in t["groups"])}
+    if not stars:
+        return []
+    _score(db, contest, stars, audit)
+    if audit["blocking"]:
+        raise ValueError("打星队还有未判提交，请核实后再导出打星表或工作簿")
+    return sorted(stars.values(), key=lambda t: (-t["solved"], t["penalty"], t["id"]))
+
+
+def prepare(source: Path, cfg: dict, options: dict, dest: Path, presets=None) -> dict:
     """Return a local report. A blocked run creates no show file."""
     output = dest / "show.ndjson"
     if output.resolve() == source.resolve():
@@ -276,10 +295,16 @@ def prepare(source: Path, cfg: dict, options: dict, dest: Path) -> dict:
         raise ValueError("事件流必须使用 UTF-8 编码") from None
     try:
         contest = next(iter(db["contest"].values()))
+        if presets and contest["id"] in presets:
+            options = {**presets[contest["id"]], **options}
+            scope = options.get("scope")
+            if scope not in ("official", "all") and scope not in cfg["groups"] and scope not in db["groups"]:
+                raise ValueError("方案组别在当前事件流中不存在，请核对比赛 ID 并换用正确方案")
         state = db["state"].get("state", {})
         finalized = bool(state.get("finalized"))
         report = dict(contest_id=contest["id"], events=count, finalized=finalized,
-                      warnings=[], blocking=[])
+                      scope=options.get("scope", "official"), rank_count=options.get("rank_count", 0),
+                      fts=options.get("fts", True), warnings=[], blocking=[])
         if contest.get("scoreboard_type", "pass-fail") != "pass-fail":
             raise ValueError("仅支持 ICPC pass-fail 计分")
         if not state.get("ended"):
@@ -290,7 +315,7 @@ def prepare(source: Path, cfg: dict, options: dict, dest: Path) -> dict:
             if final < end or final > datetime.now(final.tzinfo):
                 report["blocking"].append("最终确认时间异常")
         if not finalized:
-            report["warnings"].append("原事件流未标记 finalized，仅供彩排")
+            report["warnings"].append("原事件流未标记 finalized，仅供复核和彩排")
         rule = contest_rule(contest, cfg)
         kind = rule.get("kind", "custom")
         if kind == "test":

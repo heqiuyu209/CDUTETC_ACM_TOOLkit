@@ -180,11 +180,15 @@ class Presentation:
                 self.server = None
                 self.url = ""
 
-    def set_source(self, out):
+    def set_source(self, out, keep_programs=False):
         with self.lock:
             for room in self.rooms.values():
                 room.revoke()
-                room.play([dict(DEFAULT, mode="blank")], 0)
+                if keep_programs:
+                    room.play(room.items, 0)
+                    room.command("blank", 0, dict(DEFAULT, mode="blank"), "")
+                else:
+                    room.play([dict(DEFAULT, mode="blank")], 0)
             self.out = out
 
     def preview(self, key):

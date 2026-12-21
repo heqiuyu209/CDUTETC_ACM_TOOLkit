@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from apps.resolver import events
+from apps.resolver import events, results
 
 VERIFY = Path(__file__).resolve().with_name("Verify.java")
 
@@ -60,6 +60,7 @@ class Ceremony:
         self.live = live
         self.lib = resolver.resolve() / "lib"
         self.java = shutil.which("java")
+        self.presets = {}
         self.source = root / "original.ndjson"
         self.process = self.revision = self.engine = None
 
@@ -90,27 +91,73 @@ class Ceremony:
         if raw is not None:
             self.revision = None
             self.source.write_bytes(raw)
+            self.source_digest = digest(self.source)
+        elif digest(self.source) != self.source_digest:
+            raise ValueError("本机原始副本有变化，请重新导入")
         revision = secrets.token_hex(12)
         self.folder = self.root / revision
         self.show = self.folder / "show.ndjson"
-        report = events.prepare(self.source, self.cfg, options, self.folder)
+        report = events.prepare(self.source, self.cfg, options, self.folder, self.presets if raw is not None else None)
         reference = options.get("reference", "").strip()
         report["mismatch"] = compare_reference(report["teams"], reference) if reference else None
         self.report = report
         self.revision = revision
         self.signature = digest(self.show) if not report["blocking"] else None
         report["revision"] = revision
-        report["formal"] = bool(self.live and report["finalized"] and self.signature and not report["mismatch"]
-                                and options.get("scope") != "all" and not any(t["star"] for t in report["teams"]))
+        issues = list(report["blocking"])
+        if not self.live:
+            issues.append("演示模式仅供核查和彩排")
+        if not report["finalized"]:
+            issues.append("事件流缺少 finalized，请向主裁索取最终版本")
+        if report["mismatch"]:
+            issues.append("与主裁核准名单不符")
+        if report["scope"] == "all" or any(t["star"] for t in report["teams"]):
+            issues.append("请将参评范围改为正式队或单个正式组")
+        report["issues"] = issues
+        report["formal"] = not issues
         return report
+
+    def check_batch(self, body):
+        if not self.revision or self.revision != body.get("revision") or not self.signature:
+            raise ValueError("批次已失效，请重新生成")
+        if digest(self.show) != self.signature or digest(self.source) != self.source_digest:
+            raise ValueError("本机副本有变化，请重新导入")
+
+    def issues(self):
+        issues = self.report["issues"].copy()
+        if not self.engine:
+            issues.append("尚未通过官方引擎校验")
+        elif self.engine["differences"]:
+            issues.append(f'引擎名次不一致（{len(self.engine["differences"])} 队），请主裁核对并列规则')
+        return issues
+
+    def require_final(self, body):
+        if self.issues() or body.get("reviewed") is not True or body.get("confirm") != self.report["contest_id"]:
+            raise ValueError("未满足正式滚榜条件，请核对比赛 ID 和校验结果")
+
+    def download(self, body):
+        self.check_batch(body)
+        fmt = body.get("format")
+        table = body.get("table", "official")
+        if fmt not in ("csv", "xlsx"):
+            raise ValueError("请选择 Excel 或 CSV")
+        if body.get("edition") == "final":
+            self.require_final(body)
+            reasons = []
+        elif body.get("edition") == "review":
+            reasons = self.issues() or ["待人工核准"]
+        else:
+            raise ValueError("请选择核查稿或正式版")
+        stars = []
+        if fmt == "xlsx" or table == "stars":
+            stars = events.star_results(self.source, self.cfg, self.report["scope"])
+        self.check_batch(body)
+        return results.render(self.report, stars, reasons, fmt, table)
 
     def action(self, action, body):
         if self.busy():
             raise ValueError("官方工具仍在运行")
-        if not self.revision or self.revision != body.get("revision") or not self.signature:
-            raise ValueError("请先检查并生成当前批次")
-        if digest(self.show) != self.signature:
-            raise ValueError("彩排副本有变化，请重新生成")
+        self.check_batch(body)
         if not self.ready():
             raise ValueError("未找到 Java 或 ICPC Tools，请检查 --resolver 参数")
         command = [self.java, f"-Djava.io.tmpdir={self.root}", "-Xmx4096m", "-cp", str(self.lib / "*")]
@@ -127,7 +174,7 @@ class Ceremony:
             if digest(self.show) != self.signature:
                 raise ValueError("校验期间副本发生变化，请重新生成")
             self.engine = compare_engine(self.folder, self.report)
-            return self.engine
+            return {**self.engine, "issues": self.issues()}
         if action == "awards":
             copy = self.folder / "review.ndjson"
             if not copy.exists():
@@ -136,9 +183,8 @@ class Ceremony:
         elif action in ("rehearse", "present"):
             if not self.engine:
                 raise ValueError("请先完成引擎校验")
-            if action == "present" and (not self.report["formal"] or self.engine["differences"]
-                                        or body.get("confirm") != self.report["contest_id"]):
-                raise ValueError("未满足正式滚榜条件")
+            if action == "present":
+                self.require_final(body)
             display = body.get("display", 1)
             if type(display) is not int or not 1 <= display <= 9:
                 raise ValueError("显示器编号无效")

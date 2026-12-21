@@ -14,6 +14,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from apps import ROOT
+from apps.rules import medal_lines
+from apps.desk import preflight
+from apps.desk.plans import Plans
 from apps.desk.presentation import Presentation
 from apps.desk.source import LocalSync, probe, settings
 from apps.resolver.launcher import Ceremony
@@ -26,10 +29,51 @@ VIEWS = ("board", "queue", "stats", "clock", "notice", "welcome")
 DEFAULT_RESOLVER = Path.home() / "Desktop" / "resolver-2.6.1331"
 
 
+def reject_credentials(data):
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if re.search(r"(?i)(password|passwd|token|authorization|cookie|secret|api[_-]?key)$", key):
+                raise ValueError("请先移除方案中的凭证字段")
+            reject_credentials(value)
+    elif isinstance(data, list):
+        for value in data:
+            reject_credentials(value)
+
+
+def validate_options(options):
+    reject_credentials(options)
+    cfg = options["cfg"]
+    sync._validate_base_url(cfg["base_url"])
+    if options["board_url"]:
+        sync._validate_base_url(options["board_url"])
+    if not isinstance(options["contest"], str) or not isinstance(options["awards"], dict):
+        raise ValueError("场次或奖项配置无效")
+    if set(cfg) - set(sync.read(sync.EXAMPLE)):
+        raise ValueError("请使用配置模板支持的字段，移除额外字段后保存")
+    if not 1 <= cfg["interval"] <= 86400 or not 0 < cfg["timeout"] <= 120:
+        raise ValueError("方案中的刷新间隔或超时无效")
+    for link in cfg["brand"]["links"]:
+        if not sync.valid_url(link["url"]):
+            raise ValueError("方案中的公开链接无效")
+    for k, preset in options["awards"].items():
+        if (not isinstance(k, str) or set(preset) != {"scope", "rank_count", "fts", "medals"}
+                or not isinstance(preset["scope"], str) or type(preset["fts"]) is not bool
+                or type(preset["rank_count"]) is not int or preset["rank_count"] < 0):
+            raise ValueError("方案中的奖项无效")
+        medal_lines([], preset["medals"])
+    medal_lines([], cfg["medals"])
+    re.compile(cfg["star"]["team_regex"], re.I)
+    sync.queue_options(cfg)
+
+
 class Desk:
     def __init__(self, folder, out, cfg, resolver, live, public, config_path=None):
         self.folder, self.resolver = folder, resolver
         self.source = LocalSync(folder)
+        self.plans = Plans(ROOT / ".staff" / "plans")
+        self.plan = {}
+        self.board_url = ""
+        self.selected = ""
         self.rooms = Presentation(out, folder)
         self.preview = None
         self.config_path = config_path
@@ -52,10 +96,17 @@ class Desk:
         return index["contests"]
 
     def status(self):
-        contests = self.inventory()
+        try:
+            contests = self.inventory()
+            if not isinstance(contests, list) or any(not isinstance(c, dict) or not c.get("id") for c in contests):
+                raise ValueError
+            healthy = bool(contests) and (not self.live or sync.healthy(self.out))
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            contests, healthy = [], False
         rooms = self.rooms.handle("rooms", {})["rooms"]
-        return dict(rooms=len(rooms), online=sum(r["online"] for r in rooms), live=self.live, public=self.public, contests=contests,
-                    healthy=bool(contests) and (not self.live or sync.healthy(self.out)),
+        return dict(plan=self.plan, selected=self.selected, board_url=self.board_url,
+                    rooms=len(rooms), online=sum(r["online"] for r in rooms), live=self.live, public=self.public, contests=contests,
+                    healthy=healthy,
                     screens=self.read_screens(), local_sync=bool(self.source.thread),
                     ready=self.ceremony.ready(), busy=self.ceremony.busy())
 
@@ -107,10 +158,47 @@ class Desk:
             row["done"] = row["key"] in done
         return sorted(rows, key=lambda r: (r["done"], r["time"] or 0))
 
-    def setup(self, action, data):
+    def template(self):
         path = ROOT / "config.json"
-        cfg = (sync.read(path) if not self.live and self.config_path == sync.EXAMPLE and path.is_file()
-               else self.ceremony.cfg)
+        if not self.plan and not self.live and self.config_path == sync.EXAMPLE and path.is_file():
+            return sync.read(path)
+        return self.ceremony.cfg
+
+    def save_plan(self, data):
+        cfg = self.template()
+        if not self.live and data.get("settings"):
+            cfg = settings(cfg, data["settings"])
+        addr = data.get("board_url", self.board_url).strip()
+        options = dict(cfg=cfg, board_url=addr, contest=data.get("contest", self.selected),
+                       awards=self.ceremony.presets)
+        validate_options(options)
+        saved = self.plans.save(data["name"], self.rooms, options)
+        self.board_url = addr
+        self.selected = options["contest"]
+        return saved
+
+    def restore(self, key):
+        if self.ceremony.busy():
+            raise ValueError("请先关闭官方工具")
+        options = self.plans.options(key)
+        validate_options(options)
+        cfg = options["cfg"]
+        if self.live and cfg != self.ceremony.cfg:
+            raise ValueError("正在同步另一份配置。请重启赛务台，在演示模式恢复方案后再接入")
+        ceremony = Ceremony(self.folder, cfg, self.resolver, self.live)
+        ceremony.presets = options["awards"]
+        meta = next((r for r in self.plans.list() if r["id"] == key), None)
+        if not meta:
+            raise ValueError("方案已失效")
+        self.plans.load(key, self.rooms, expected_options=options)
+        self.ceremony = ceremony
+        self.plan = meta
+        self.selected = options["contest"]
+        self.board_url = options["board_url"]
+        return dict(live=self.live, configured=cfg["base_url"] != "https://judge.example.org")
+
+    def setup(self, action, data):
+        cfg = self.template()
         if action == "defaults":
             url = sync._validate_base_url(cfg["base_url"])
             return dict(address="" if url == "https://judge.example.org" else url,
@@ -124,13 +212,15 @@ class Desk:
         if self.live or self.ceremony.busy():
             raise ValueError("已接入实况或官方工具运行中，请先退出并重启赛务台")
         self.source.start(cfg)
-        self.rooms.set_source(self.source.out)
+        presets = self.ceremony.presets if self.plan and cfg == self.ceremony.cfg else {}
+        self.rooms.set_source(self.source.out, keep_programs=bool(self.plan))
         self.out = self.preview.data = self.source.out
         self.config_path = self.source.path
         self.live = True
         self.control = self.out / "screens.json"
         self.ledger = ROOT / ".staff" / "balloons.json"
         self.ceremony = Ceremony(self.folder, cfg, self.resolver, True)
+        self.ceremony.presets = presets
         return self.status()
 
     def handle(self, action, body):
@@ -145,6 +235,16 @@ class Desk:
             raise ValueError("需要 JSON 对象")
         if action in ("defaults", "probe", "export", "connect"):
             return self.setup(action, data)
+        if action == "plans":
+            return self.plans.list()
+        if action == "save-plan":
+            return self.save_plan(data)
+        if action == "restore-plan":
+            return self.restore(data["id"])
+        if action == "preflight":
+            return preflight.run(self, data.get("board_url", self.board_url).strip())
+        if action == "results":
+            return self.ceremony.download(data), data["format"]
         if action == "preview":
             return self.rooms.preview(data["media"])
         if action in ROOM_ACTIONS:
@@ -154,14 +254,18 @@ class Desk:
         if action == "check" and self.live and self.config_path:
             command = [sys.executable, "-X", "utf8", "-B", str(ROOT / "sync.py"),
                        "--config", str(self.config_path), "--check"]
-            result = subprocess.run(command, capture_output=True, timeout=120)
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
             return dict(ok=result.returncode == 0, output=(result.stdout + result.stderr)[:32768].decode("utf8", "replace"))
         if action == "screen":
             return self.screen(data)
         if action == "balloons":
             return self.balloons(data)
         if action == "prepare":
-            return self.ceremony.prepare(data)
+            report = self.ceremony.prepare(data)
+            if not report["blocking"]:
+                self.ceremony.presets[report["contest_id"]] = {
+                    k: report[k] for k in ("scope", "rank_count", "fts", "medals")}
+            return report
         return self.ceremony.action(action, data)
 
 
@@ -169,10 +273,12 @@ class Local(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, code, payload, mime="application/json"):
+    def reply(self, code, payload, mime="application/json", attachment=None):
         raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         self.send_response(code)
-        self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith(("text/", "application/")) else ""))
+        if attachment:
+            self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
+        self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
@@ -230,6 +336,10 @@ class Local(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "操作失败，请检查数据、目录权限和工具版本"})
         if action == "preview":
             return self.reply(200, *result)
+        if action == "results":
+            content, fmt = result
+            mime = "text/csv" if fmt == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            return self.reply(200, content, mime, "results." + fmt)
         self.reply(200, result)
 
 

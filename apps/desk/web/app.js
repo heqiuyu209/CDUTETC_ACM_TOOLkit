@@ -28,6 +28,7 @@ async function api(action,body={}) {
   const res=await fetch('/api/'+action,{method:'POST',cache:'no-store',redirect:'error',headers:{
     'X-Desk':token,'Content-Type':file?'application/octet-stream':'application/json'
   },body:file?body:JSON.stringify(body)});
+  if (res.ok && action==='results') return res.blob();
   const data=await res.json();
   if (!res.ok) throw Error(data.error || '会话已失效，请用终端中的本机链接打开');
   return data;
@@ -149,7 +150,13 @@ async function balloons(options={}) {
 $('find').oninput=$('done').onchange=drawTasks;
 async function refresh() {
   state=await api('status');
-  const selected=contest();
+  const selected=contest()||state.selected;
+  if (!$('publicUrl').dataset.loaded) {
+    $('publicUrl').value=state.board_url;
+    $('publicUrl').dataset.loaded='1';
+    $('planName').value=state.plan.name||'';
+  }
+  $('activePlan').textContent=state.plan.name?'恢复自 · '+state.plan.name:'当前为临时会话';
   $('contest').replaceChildren(...state.contests.map(c=>new Option(c.label,c.id)));
   $('contest').value=state.contests.some(c=>c.id===selected)?selected:
     (state.contests.find(c=>c.frozen)?.id||state.contests[0]?.id||'');
@@ -175,6 +182,7 @@ function openTab(id) {
       document.querySelector('h1').textContent=btn.textContent;
     }
   }
+  if (id==='plans') versions().catch(e=>message(e.message));
   if (id==='screens') document.querySelector('h1').textContent='本机轮播';
   if (id==='setup' && !$('address').dataset.loaded) defaults().catch(e=>message(e.message));
   $('contest').hidden=['show','setup'].includes(id);
@@ -195,25 +203,104 @@ $('check').onclick=run(async()=>{
     throw e;
   }
 });
+async function versions() {
+  const items=await api('plans');
+  $('planCount').textContent=items.length+' 个本机版本';
+  $('versions').replaceChildren();
+  if (!items.length) $('versions').textContent='还没有保存过方案。';
+  for (const item of items) {
+    const row=node('div',''), restore=node('button','恢复此版');
+    row.className='card bar';
+    const label=node('div','');
+    label.className='space';
+    label.append(node('b',item.name),node('p',new Date(item.saved*1000).toLocaleString('zh-CN')+
+      ' · '+item.count+' 间机房 · '+item.media+' 份素材'));
+    restore.onclick=run(async()=>{
+      if (!confirm('恢复「'+item.name+'」？未保存的节目将被替换，旧链接和滚榜批次失效。请先停止现场投影。')) return;
+      const result=await api('restore-plan',{id:item.id});
+      sessionStorage.setItem('restored',result.configured&&!result.live?'setup':'home');
+      location.reload();
+    });
+    row.append(label,restore);
+    $('versions').append(row);
+  }
+}
+$('savePlan').onclick=run(async()=>{
+  const name=$('planName').value.trim();
+  if (!name) return message('请填写方案名称');
+  if (!$('private').hidden && $('results').hidden) return message('奖项规则尚未生效，请先回到滚榜与颁奖重算并校验');
+  const data={name,board_url:$('publicUrl').value.trim(),contest:contest()};
+  if (!state.live && $('address').value.trim()) data.settings=settings();
+  await api('save-plan',data);
+  $('diagnostics').hidden=true;
+  await versions();
+  message('已保存「'+name+'」的新版本。',true);
+});
+$('quickCheck').onclick=run(async()=>{
+  const labels={error:'异常',warn:'关注',manual:'人工',ok:'通过'};
+  $('quickCheck').disabled=true;
+  $('diagnostics').hidden=false;
+  $('checkedAt').textContent='';
+  $('healthList').replaceChildren();
+  $('healthSummary').textContent='正在检查匿名接口、榜单、机房和滚榜工具…';
+  try {
+    const rows=await api('preflight',{board_url:$('publicUrl').value.trim()});
+    await refresh();
+    $('checkedAt').textContent='检查于 '+new Date().toLocaleTimeString('zh-CN');
+    $('healthSummary').textContent=Object.entries(labels).map(([k,v])=>v+' '+rows.filter(r=>r.level===k).length).join('　');
+    for (const level in labels) for (const r of rows.filter(r=>r.level===level)) {
+      const line=node('div',''), badge=node('b',labels[level]);
+      badge.className='pill '+level;
+      line.append(badge,node('b',r.title),node('p',r.detail));
+      $('healthList').append(line);
+    }
+  } catch(e) {
+    $('healthSummary').textContent='体检未完成，请检查服务后重试。';
+    throw e;
+  } finally {$('quickCheck').disabled=false}
+});
 function cover() {if (!$('mask').open) $('mask').showModal()}
 $('cover').onclick=cover;
 $('mask').oncancel=e=>e.preventDefault();
 $('mask').querySelector('button').onclick=()=>$('mask').close();
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();cover()}});
-function gate() {
-  $('rehearse').disabled=!verified;
-  $('present').disabled=!verified || !report.formal || verified.differences.length>0;
-  const reasons=[];
-  if (!state.live) reasons.push('演示模式只允许彩排');
-  if (!report.finalized) reasons.push('事件流缺少 finalized');
-  if (report.mismatch?.length) reasons.push('核准名单存在差异');
-  if ($('scope').value==='all' || report.teams.some(t=>t.star)) reasons.push('请选不含打星队的正式参评范围');
-  if (verified?.differences.length) reasons.push('官方引擎与外榜的名次不同，请主裁核对并列规则');
-  if (!verified) reasons.push('尚未通过副本校验');
-  $('gate').textContent=reasons.length?'暂不能正式滚榜。'+reasons.join('。')+'。':'请核对场次、奖项与显示器。';
+function approved() {
+  return verified && !verified.issues.length && $('reviewed').checked && $('confirmId').value.trim()===report.contest_id;
 }
+function resetApproval() {
+  $('reviewed').checked=false;
+  $('confirmId').value='';
+  $('differences').replaceChildren();
+}
+function gate() {
+  const reasons=verified?.issues||[...report.issues,'尚未通过官方引擎校验'];
+  const ready=approved();
+  $('rehearse').disabled=!verified;
+  $('present').disabled=!ready;
+  $('approval').hidden=!!reasons.length;
+  $('confirmId').placeholder=report.contest_id;
+  $('verdict').className='pill '+(reasons.length?'warn':'ok');
+  $('verdict').textContent=reasons.length?'正式操作已锁定':ready?'已核准':'待人工核准';
+  $('gate').textContent=reasons.length?reasons.join('。'):'比赛 ID '+report.contest_id+' · '+$('scope').selectedOptions[0].textContent+' · 请核对名单和奖项，确认后可直接正式滚榜。';
+  $('edition').textContent=ready?'最终版 · '+report.revision.slice(0,8):'内部复核草稿 · 禁止公开';
+}
+$('reviewed').onchange=$('confirmId').oninput=gate;
+async function download(format) {
+  const edition=approved()?'final':'review', table=$('sheet').value;
+  const file=await api('results',{edition,format,table,reviewed:$('reviewed').checked,revision:report.revision,confirm:$('confirmId').value.trim()});
+  const a=node('a','');
+  a.href=URL.createObjectURL(file);
+  a.download=['cdutetc',report.contest_id.replace(/[^a-z0-9_-]/gi,'_'),edition,report.revision.slice(0,8),
+    format==='xlsx'?'results':table].join('-')+'.'+format;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  message((edition==='final'?'最终版':'内部复核草稿')+'已生成。请在本机下载目录核对，解封前请勿分发。',true);
+}
+$('workbook').onclick=run(()=>download('xlsx'));
+$('csv').onclick=run(()=>download('csv'));
 function renderReport(r,initial) {
   report=r;
+  resetApproval();
   verified=null;
   $('private').hidden=$('results').hidden=false;
   $('launch').hidden=!!r.blocking.length;
@@ -225,14 +312,21 @@ function renderReport(r,initial) {
     $('method').value=r.medals.mode;
     $('base').value=r.medals.base||'solved';
     for (const id in medals) $(id).value=r.medals[id];
-    $('rank_count').value='0';
-    $('fts').checked=true;
+    if (![...$('scope').options].some(o=>o.value===r.scope)) $('scope').add(new Option('当前无队伍 · '+r.scope,r.scope));
+    $('scope').value=r.scope;
+    $('rank_count').value=r.rank_count;
+    $('fts').checked=r.fts;
     $('custom').value=$('reference').value='';
   }
   if(initial) $('advanced').open=false;
   $('source').textContent='比赛 '+r.contest_id+' · '+r.events+' 条事件 · '+(r.finalized?'已确认最终结果':'尚未最终确认');
-  $('totals').textContent=r.teams.length+' 队 · 已排除 '+r.excluded+' 队 · '+r.submissions+' 次有效提交 · 封榜时段 '+r.frozen+' 次 · '+
-    Object.entries(medals).map(([k,v])=>v+' '+r.teams.filter(t=>t.medal===k).length).join(' / ');
+  $('podium').replaceChildren(node('b',$('scope').selectedOptions[0].textContent),...Object.entries(medals).map(([k,v])=>{
+    const badge=node('b',v+'牌 '+r.teams.filter(t=>t.medal===k).length);
+    badge.className='pill '+k;
+    return badge;
+  }));
+  $('diffTitle').textContent='与原奖项的差异 · '+r.changes.length+' 项';
+  $('totals').textContent=r.teams.length+' 队 · 已排除 '+r.excluded+' 队 · '+r.submissions+' 次有效提交 · 封榜时段 '+r.frozen+' 次';
   $('alerts').replaceChildren(...r.blocking.concat(r.warnings).map(w=>{const d=node('p',w);d.className='warn';return d}));
   if (r.mismatch) {
     const result=node('p',r.mismatch.length?'与核准名单不符，队伍 ID '+r.mismatch.join('、'):'核准名单五列全部一致');
@@ -266,7 +360,10 @@ async function compute(action,data) {
   } catch(e) {
     $('progress').textContent=e.message;
     throw e;
-  } finally {$('rules').inert=false}
+  } finally {
+    $('rules').inert=false;
+    if (view==='show' && !$('results').hidden) $('private').scrollIntoView({block:'start'});
+  }
 }
 const drop=$('drop');
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
@@ -283,7 +380,7 @@ $('file').onchange=run(async()=>{
   if(file) await compute('load',file);
 });
 $('sample').onclick=run(()=>compute('sample',{}));
-$('rules').oninput=()=>{$('results').hidden=$('launch').hidden=true;verified=null;$('progress').textContent='规则已修改，请重算并校验。'};
+$('rules').oninput=()=>{$('podium').replaceChildren();$('results').hidden=$('launch').hidden=true;verified=null;$('progress').textContent='规则已修改，请重算并校验。'};
 $('prepare').onclick=run(()=>{
   const custom=$('custom').value.split(/\r?\n/).filter(x=>x.trim()).map(x=>{
     const parts=x.split('|').map(s=>s.trim());
@@ -301,13 +398,21 @@ $('prepare').onclick=run(()=>{
 async function verify() {
   $('verification').textContent='官方引擎正在生成滚榜步骤…';
   verified=null;
+  resetApproval();
   gate();
+  $('launch').inert=true;
   $('rules').inert=true;
   try {
     verified=await api('verify',{revision:report.revision});
-    $('verification').textContent=verified.steps+' 个滚榜步骤 · 计分一致 · 名次差异 '+verified.differences.length+' 队 '+
-      verified.differences.map(d=>'ID '+d.id+' 在引擎中为第 '+d.rank+' 名').join('、');
+    $('verification').textContent=verified.steps+' 个滚榜步骤 · 计分一致 · 名次差异 '+verified.differences.length+' 队';
+    const teams=new Map(report.teams.map(t=>[t.id,t]));
+    for (const d of verified.differences) {
+      const t=teams.get(d.id), line=node('p',t.name+'（ID '+d.id+'）　本机第 '+t.rank+' 名　官方引擎第 '+d.rank+' 名');
+      line.className='warn';
+      $('differences').append(line);
+    }
   } finally {
+    $('launch').inert=false;
     if (!verified) $('verification').textContent='未通过校验，请检查官方工具和参评数据。';
     $('rules').inert=false;
     gate();
@@ -327,8 +432,9 @@ for (const name of ['rehearse','present']) $(name).onclick=run(async()=>{
   const display=+$('display').value;
   const data={display,revision:report.revision};
   if (name==='present') {
-    data.confirm=prompt('请确认已核对最终名单、奖项及显示器 '+display+'，输入事件流比赛 ID 开始正式滚榜');
-    if (!data.confirm) return;
+    if (!approved() || !confirm('在显示器 '+display+' 正式滚榜，比赛 '+report.contest_id+'。确认开始？')) return;
+    data.reviewed=true;
+    data.confirm=$('confirmId').value.trim();
   } else if (!confirm('彩排会在显示器 '+display+' 展示最终结果。确认与观众隔离？')) return;
   await api(name,data);
   message('已发起启动，请确认官方窗口显示。',true);
@@ -402,5 +508,13 @@ $('copyCommand').onclick=run(async()=>{
 });
 deployment();
 
-run(refresh)();
+run(async()=>{
+  await refresh();
+  const tab=sessionStorage.getItem('restored');
+  if (tab) {
+    sessionStorage.removeItem('restored');
+    openTab(tab);
+    message('方案已恢复。'+(tab==='setup'?'请核对配置并启动本机同步。':'')+'请重新分发教师机链接，再恢复播放。',true);
+  }
+})();
 setInterval(()=>{if(view!=='show'&&!pending) refresh().catch(()=>message('无法刷新，请检查本机服务'))},15000);

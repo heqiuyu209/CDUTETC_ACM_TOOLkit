@@ -17,6 +17,7 @@
   <aside>
     <nav>
       <button data-view="home" aria-current="page">现场总览</button>
+      <button data-view="plans">比赛方案</button>
       <button data-view="setup">接入与部署</button>
       <a href="/control.html">机房主控</a>
       <button data-view="tasks">气球派送</button>
@@ -38,12 +39,30 @@
         <div class="bar"><a id="board" class="primary" target="_blank" rel="noopener">预览观众外榜　↗</a>
         <a class="primary" href="/control.html">打开机房主控</a><button data-view="setup">接入 DOMjudge</button></div>
       </div>
+      <div class="bar plan-strip"><b id="activePlan">当前为临时会话</b><span class="space"></span>
+        <button data-view="plans">保存与恢复</button><button class="primary" id="quickCheck">赛前一键体检</button></div>
+      <div class="card" id="diagnostics" hidden>
+        <div class="bar"><h2>赛前体检</h2><span class="space"></span><span id="checkedAt"></span></div>
+        <p id="healthSummary" role="status"></p><div id="healthList"></div>
+      </div>
       <div class="bar line"><h2>单画面预览</h2><span>本机打开 · <button data-view="screens">本机轮播</button></span></div>
       <div id="links"></div>
-      <div class="bar line"><h2>运行检查</h2></div>
+      <div class="bar line"><h2>运行状态</h2></div>
       <div class="card" id="checks"></div>
       <button id="check" hidden>运行匿名接口自检</button>
       <pre id="log" hidden></pre>
+    </section>
+    <section id="plans" hidden>
+      <div class="card">
+        <div class="bar"><h2>保存现场设置</h2><span class="pill">仅本机</span></div>
+        <p>每次保存都保留独立版本，包含接入配置、机房节目、上传素材和已重算的奖牌、名次与首杀规则。</p>
+        <label>方案名称<input id="planName" maxlength="60" placeholder="例如 校赛决赛 · 开场前"></label>
+        <label>观众外榜地址（可选，体检时访问）<input id="publicUrl" autocomplete="off" placeholder="https://rank.example.org"></label>
+        <div class="bar"><button id="savePlan" class="primary">保存为新版本</button><span>不保存事件流、核准名单、特殊奖获奖人、临时插播和定时指令</span></div>
+      </div>
+      <div class="bar line"><h2>历史版本</h2><span id="planCount"></span></div>
+      <p>恢复会替换当前节目并使旧链接、滚榜批次失效。未保存的内容请先保存。恢复后先黑屏，重新分发链接，再点「恢复播放」。</p>
+      <div id="versions"></div>
     </section>
     <section id="setup" hidden>
       <div class="card">
@@ -97,14 +116,14 @@
     <section id="show" hidden>
       <div class="warn">本机私有 · 赛后操作。请先断开镜像投屏，确认使用扩展桌面。彩排也会显示封榜结果。</div>
       <div class="card"><h2>1　导入比赛</h2>
-        <p>由主裁从 DOMjudge 导出完整事件流。自动排除打星队，按本机配置生成副本并调用官方引擎校验。</p>
+        <p>导入后自动排除打星队、重算奖项并校验，无需先彩排。</p>
         <div class="bar"><label id="drop">拖入 event-feed.ndjson 或点击选择<input id="file" type="file" accept=".ndjson,.jsonl" aria-label="选择事件流"></label>
           <button id="sample">试用模拟赛</button></div>
         <p id="progress" role="status"></p>
       </div>
       <div id="private" hidden>
         <div class="card"><h2>2　核对比赛与奖项</h2>
-          <p id="source"></p>
+          <p id="source"></p><div class="bar" id="podium"></div>
           <details id="advanced"><summary>调整参评范围、金银铜名额、特殊奖或核准名单</summary><div id="rules">
             <div class="grid">
               <label>参评范围<select id="scope"></select></label>
@@ -121,18 +140,35 @@
           </div>
           <button id="prepare" class="primary">重算并校验</button></details>
         <div id="results"><p id="totals"></p><div id="alerts"></div>
-          <details><summary>与原奖项的差异</summary><div id="changes"></div></details>
+          <details><summary id="diffTitle">与原奖项的差异</summary><div id="changes"></div></details>
           <details><summary>奖项明细</summary><div id="awards"></div></details>
           <details><summary>完整成绩单</summary><div class="scroll"><table><thead><tr><th>名次</th><th>ID</th><th>队伍</th><th>通过</th><th>罚时</th><th>奖牌</th></tr></thead><tbody id="ranks"></tbody></table></div></details></div>
         </div>
-        <div class="card" id="launch"><h2>3　彩排与正式滚榜</h2>
-          <p>核对显示器编号，先在隔离的屏幕彩排。Awards 的复核副本不会自动写回。</p>
-          <div class="bar"><button id="verify">重新校验</button><button id="review">打开 Awards</button></div>
-          <p id="verification"></p><label id="copy" hidden>Awards 中手动打开此副本<input readonly></label>
-          <div class="bar"><label>显示器编号<input id="display" type="number" min="1" max="9" value="1"></label>
-            <button id="rehearse" class="primary" disabled>启动彩排</button><button id="present" class="formal" disabled>正式滚榜</button>
+        <div class="card" id="launch">
+          <div class="bar"><h2>3　正式滚榜与导出</h2><span id="verdict" class="pill"></span></div>
+          <p id="verification" role="status"></p><div id="differences"></div>
+          <p id="gate" role="status"></p>
+          <div id="approval" hidden>
+            <label class="check"><input type="checkbox" id="reviewed">已核对当前场次、参评队伍、并列名次和奖项变动</label>
+            <label>输入比赛 ID 确认本批次<input id="confirmId" autocomplete="off" spellcheck="false"></label>
           </div>
-          <p id="gate"></p>
+          <div class="bar start-row">
+            <label>显示器<input id="display" type="number" min="1" max="9" value="1" required></label>
+            <button id="present" class="primary" disabled>正式滚榜</button>
+            <button id="rehearse" disabled>彩排（可选）</button>
+            <span class="space"></span><button id="verify">重新校验</button><button id="review">打开 Awards</button>
+          </div>
+          <label id="copy" hidden>Awards 中手动打开复核副本，修改不会写回<input readonly></label>
+          <div class="exports">
+            <div class="bar"><h2>成绩与获奖名单</h2><span id="edition"></span></div>
+            <p>仅下载到工作人员电脑。Excel 含全部六张表，CSV 导出所选表。解封前请勿分发。</p>
+            <div class="bar"><button id="workbook">下载 Excel</button><span class="space"></span>
+              <select id="sheet" aria-label="CSV 表格">
+                <option value="official">正式队排名</option><option value="groups">分组排名</option>
+                <option value="stars">打星队</option><option value="medals">奖牌名单</option>
+                <option value="first">首杀名单</option><option value="awards">全部奖项</option>
+              </select><button id="csv">下载 CSV</button></div>
+          </div>
         </div>
       </div>
     </section>
