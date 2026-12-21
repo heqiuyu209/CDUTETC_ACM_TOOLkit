@@ -1,0 +1,20 @@
+[Unit]
+Description=CDUTETC public DOMjudge scoreboard sync
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=board
+Group=board
+WorkingDirectory=/srv/board
+ExecStart=/usr/bin/python3 -u /srv/board/sync.py --config /srv/board/config.json --out data/live
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/board/data/live
+
+[Install]
+WantedBy=multi-user.target

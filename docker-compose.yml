@@ -1,0 +1,43 @@
+services:
+  sync:
+    image: python:3.12-alpine
+    working_dir: /app
+    command: ["python3", "-u", "sync.py", "--config", "config.json", "--out", "data/live"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./sync.py:/app/sync.py:ro
+      - ./apps/__init__.py:/app/apps/__init__.py:ro
+      - ./apps/rules.py:/app/apps/rules.py:ro
+      - ./apps/scoreboard:/app/apps/scoreboard:ro
+      - type: bind
+        source: ./config.json
+        target: /app/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - ${BOARD_DATA_DIR:-./data/live}:/app/data/live
+    healthcheck:
+      test: ["CMD", "python3", "sync.py", "--health", "--out", "data/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "${BOARD_BIND:-127.0.0.1}:${BOARD_PORT:-18080}:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./apps/scoreboard/web:/srv/board/apps/scoreboard/web:ro
+      - ./assets:/srv/board/assets:ro
+      - ${BOARD_DATA_DIR:-./data/live}:/srv/board/data/live:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1/ && wget -qO /dev/null http://127.0.0.1/data/index.json"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s

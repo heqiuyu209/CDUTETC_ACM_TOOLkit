@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>赛务操作台 · CDUTETC ACM</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="frame bar">
+  <img src="/logo.webp" alt="CDUTETC ACM"><strong>赛务操作台</strong>
+  <span id="env" class="pill">本机</span><span class="space"></span>
+  <span class="sensitive">仅工作人员可见</span><button id="cover">遮屏</button>
+</div></header>
+<div class="frame shell">
+  <aside>
+    <nav>
+      <button data-view="home" aria-current="page">现场总览</button>
+      <button data-view="setup">接入与部署</button>
+      <a href="/control.html">机房主控</a>
+      <button data-view="tasks">气球派送</button>
+      <button data-view="show">滚榜与颁奖</button>
+    </nav>
+    <a id="config" target="_blank" rel="noopener">高级配置　↗</a>
+    <small>只分发各机房的专属链接。按 Esc 遮挡本页。</small>
+  </aside>
+  <main>
+    <div class="bar heading"><h1>现场总览</h1><span class="space"></span>
+      <select aria-label="当前公开场次" id="contest"></select><button id="refresh">刷新</button>
+    </div>
+    <div role="status" id="feedback" hidden></div>
+    <section id="home">
+      <div id="summary">
+        <div class="bar"><span id="phase"></span><span id="fresh"></span></div>
+        <h2 id="label">等待公开比赛</h2>
+        <div id="metrics"></div>
+        <div class="bar"><a id="board" class="primary" target="_blank" rel="noopener">预览观众外榜　↗</a>
+        <a class="primary" href="/control.html">打开机房主控</a><button data-view="setup">接入 DOMjudge</button></div>
+      </div>
+      <div class="bar line"><h2>单画面预览</h2><span>本机打开 · <button data-view="screens">本机轮播</button></span></div>
+      <div id="links"></div>
+      <div class="bar line"><h2>运行检查</h2></div>
+      <div class="card" id="checks"></div>
+      <button id="check" hidden>运行匿名接口自检</button>
+      <pre id="log" hidden></pre>
+    </section>
+    <section id="setup" hidden>
+      <div class="card">
+        <h2>1　连接 DOMjudge</h2>
+        <p id="preset">沿用本机配置。只读取无需登录的公开比赛。</p>
+        <label>站点根地址，可带端口和子目录<input id="address" autocomplete="off" placeholder="例如 192.0.2.10:8080/domjudge 或 https://judge.example.edu"></label>
+        <div class="pair">
+          <label>排除场次 ID 或简称<input id="exclude" placeholder="多个值用逗号分隔"></label>
+          <label>打星组 ID<input id="stars" placeholder="多个值用逗号分隔"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="queueOn">已核对匿名接口允许公开逐笔提交，启用队列</label>
+        <div class="bar"><button id="probe">测试连接并发现场次</button>
+          <button class="primary" id="connect">启动本机同步</button><span id="connected"></span></div>
+        <div id="found" role="status"></div>
+      </div>
+      <div class="card">
+        <h2>2　部署观众外榜</h2>
+        <p>在外榜主机放置项目和下载的配置文件，再从项目根目录执行所示命令。仅开放观众访问的端口。</p>
+        <div class="pair">
+          <label>部署方式<select id="deployMode"><option value="port">共用服务器 · 独立端口</option><option value="ip">独立服务器或 IP</option></select></label>
+          <label>监听端口<input type="number" id="port" min="1" max="65535" value="18080"></label>
+        </div>
+        <label id="ipField" hidden>外榜主机绑定的本地 IPv4 地址<input id="bind" placeholder="例如 192.0.2.20"></label>
+        <pre id="command"></pre>
+        <div class="bar"><button id="export">下载 config.json</button><button id="copyCommand">复制部署命令</button></div>
+        <p id="deployHint"></p>
+      </div>
+    </section>
+    <section id="screens" hidden>
+      <div class="card">
+        <h2>本机轮播</h2><p>此处为兼容旧版的本机预览。管理教师机请打开 <a href="/control.html">机房主控</a>。</p>
+        <div class="grid">
+          <label>屏幕名<input id="key" value="main" maxlength="32"></label>
+          <label>画面<select id="mode"></select></label>
+          <label>轮播间隔（秒）<input id="seconds" type="number" value="15" min="1" max="3600"></label>
+        </div>
+        <div class="bar" id="rotation"></div>
+        <label>公开公告<textarea id="announcement" maxlength="300" placeholder="仅公告画面展示，留空使用全场公告"></textarea></label>
+        <div class="bar"><button class="primary" id="apply">发布到此屏</button><span>仅填写可向全场公开的信息</span></div>
+      </div>
+      <h2 class="line">已分配</h2><div id="assigned"></div>
+    </section>
+    <section id="tasks" hidden>
+      <div class="card">
+        <div class="bar"><h2 id="pending"></h2><span class="space"></span><label class="check"><input id="done" type="checkbox">显示已派送</label></div>
+        <p>按公开过题时间派送，含打星队。封榜期间不读取隐藏结果。更换场次前请核对队伍编号。</p>
+        <input id="find" placeholder="搜索队名、编号或题号" aria-label="查询气球任务">
+        <div class="scroll"><table><thead><tr><th>用时</th><th>题目</th><th>编号</th><th>队伍</th><th>操作</th></tr></thead><tbody id="deliveries"></tbody></table></div>
+      </div>
+    </section>
+    <section id="show" hidden>
+      <div class="warn">本机私有 · 赛后操作。请先断开镜像投屏，确认使用扩展桌面。彩排也会显示封榜结果。</div>
+      <div class="card"><h2>1　导入比赛</h2>
+        <p>由主裁从 DOMjudge 导出完整事件流。自动排除打星队，按本机配置生成副本并调用官方引擎校验。</p>
+        <div class="bar"><label id="drop">拖入 event-feed.ndjson 或点击选择<input id="file" type="file" accept=".ndjson,.jsonl" aria-label="选择事件流"></label>
+          <button id="sample">试用模拟赛</button></div>
+        <p id="progress" role="status"></p>
+      </div>
+      <div id="private" hidden>
+        <div class="card"><h2>2　核对比赛与奖项</h2>
+          <p id="source"></p>
+          <details id="advanced"><summary>调整参评范围、金银铜名额、特殊奖或核准名单</summary><div id="rules">
+            <div class="grid">
+              <label>参评范围<select id="scope"></select></label>
+              <label>奖牌计算<select id="method"><option value="ratio">按比例（小数）</option><option value="count">按枚数</option></select></label>
+              <label>比例基数<select id="base"><option value="solved">已过题的正式队</option><option value="all">全部正式队</option></select></label>
+              <label>金牌<input id="gold" type="number" min="0" step="any"></label>
+              <label>银牌<input id="silver" type="number" min="0" step="any"></label>
+              <label>铜牌<input id="bronze" type="number" min="0" step="any"></label>
+              <label>前几名设名次奖<input id="rank_count" type="number" min="0" value="0"></label>
+              <label class="check"><input type="checkbox" id="fts" checked>各题首杀奖</label>
+            </div>
+            <label>自定义奖项（每行一项，队伍 ID 用逗号分隔）<textarea id="custom" placeholder="creative | 创意奖 | 12,15"></textarea></label>
+            <label>可选 · 粘贴主裁核准名单，每行依次为队伍 ID、名次、题数、罚时、奖牌（gold / silver / bronze / -）<textarea id="reference" placeholder="每行一支正式队，五列用空格、制表符或英文逗号分隔。不要粘贴姓名。"></textarea></label>
+          </div>
+          <button id="prepare" class="primary">重算并校验</button></details>
+        <div id="results"><p id="totals"></p><div id="alerts"></div>
+          <details><summary>与原奖项的差异</summary><div id="changes"></div></details>
+          <details><summary>奖项明细</summary><div id="awards"></div></details>
+          <details><summary>完整成绩单</summary><div class="scroll"><table><thead><tr><th>名次</th><th>ID</th><th>队伍</th><th>通过</th><th>罚时</th><th>奖牌</th></tr></thead><tbody id="ranks"></tbody></table></div></details></div>
+        </div>
+        <div class="card" id="launch"><h2>3　彩排与正式滚榜</h2>
+          <p>核对显示器编号，先在隔离的屏幕彩排。Awards 的复核副本不会自动写回。</p>
+          <div class="bar"><button id="verify">重新校验</button><button id="review">打开 Awards</button></div>
+          <p id="verification"></p><label id="copy" hidden>Awards 中手动打开此副本<input readonly></label>
+          <div class="bar"><label>显示器编号<input id="display" type="number" min="1" max="9" value="1"></label>
+            <button id="rehearse" class="primary" disabled>启动彩排</button><button id="present" class="formal" disabled>正式滚榜</button>
+          </div>
+          <p id="gate"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<dialog id="mask"><h2>赛务台已遮屏</h2><p>仅遮挡此浏览器页面。官方工具和其他窗口仍可见。</p><button class="primary">返回</button></dialog>
+</body></html>

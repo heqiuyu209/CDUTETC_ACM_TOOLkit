@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CDUTETC ACM 集训队 · 比赛榜单</title>
+  <link rel="icon" href="../assets/favicon.png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="board.js"></script>
+</head>
+<body>
+<header><div class="wrap mast">
+  <div class="logos"><img id="school" alt="校徽" src="../assets/school.webp"><img id="acm" alt="ACM 队徽" src="../assets/acm.webp"></div>
+  <div class="heading"><h1 id="title">比赛榜单</h1><div id="subtitle"></div></div>
+  <div class="actions">
+    <span id="demo" hidden>演示</span><span id="sync"></span>
+    <button id="reload" title="立即刷新" aria-label="立即刷新"></button>
+    <button id="theme" title="切换明暗主题" aria-label="切换明暗主题"></button>
+    <button id="compact" aria-label="紧凑布局" title="紧凑布局"></button>
+    <button id="kiosk" title="切换大屏"></button>
+    <button id="fullscreen" hidden>全屏</button>
+    <button id="scroll" hidden>自动滚动</button>
+    <select id="speed" hidden aria-label="滚动速度"><option value="16">慢速</option><option selected value="32">中速</option><option value="60">快速</option></select>
+  </div>
+</div></header>
+<main class="wrap">
+  <div id="notice" role="status">正在读取公开榜单…</div>
+  <div id="bulletin" hidden></div>
+  <div id="race">
+  <nav id="contests" aria-label="切换比赛"></nav>
+  <section id="timer" hidden>
+    <div id="single"></div>
+    <div class="timeline"><span id="elapsed"></span><div class="track"><div id="fill"></div><div id="freeze"></div></div><span id="duration"></span></div>
+  </section>
+  </div>
+  <section id="panel" hidden>
+    <div class="tools">
+      <nav id="tabs" aria-label="选择组别"></nav>
+      <div id="lines" aria-label="奖牌截止名次"></div>
+      <button id="openQueue" hidden>提交队列</button>
+      <button id="matrix" aria-pressed="false">题目表</button>
+      <button id="news" aria-expanded="false" aria-controls="feed">动态</button>
+      <label class="search"><input id="query" type="search" placeholder="搜索队名、学校或编号" aria-label="搜索队名、学校或编号"></label>
+    </div>
+    <aside id="feed" hidden></aside>
+    <div id="viewport" tabindex="0" role="region" aria-label="排名表，可横向和纵向滚动">
+      <table aria-label="比赛排名"><thead></thead><tbody></tbody><tfoot></tfoot></table>
+      <div id="message"></div>
+    </div>
+  </section>
+      <div class="legend"><span class="fb">首杀</span><span class="ac">通过</span><span class="wa">未通过</span><span class="wait">待判 / 封榜</span></div>
+  <div id="broadcast" role="status" hidden></div>
+  <dialog id="detail" aria-labelledby="team-title"><form method="dialog"><button aria-label="关闭">×</button></form><h2 id="team-title"></h2><div id="results"></div></dialog>
+  <footer><span id="copyright"></span><nav id="links"></nav></footer>
+</main>
+</body>
+</html>

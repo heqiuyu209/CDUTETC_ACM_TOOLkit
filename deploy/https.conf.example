@@ -1,0 +1,19 @@
+server {
+    listen 80;
+    server_name rank.example.org;
+    return 301 https://rank.example.org$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name rank.example.org;
+    ssl_certificate /etc/letsencrypt/live/rank.example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/rank.example.org/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:18080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache off;
+    }
+}

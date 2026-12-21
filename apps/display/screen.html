@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CDUTETC ACM 集训队 · 赛场大屏</title>
+  <link rel="icon" href="../assets/favicon.png">
+  <link rel="stylesheet" href="screen.css">
+  <script defer src="screen.js"></script>
+</head>
+<body>
+  <header>
+    <img id="school" src="../assets/school.webp" alt="校徽" hidden>
+    <img id="acm" src="../assets/acm.webp" alt="ACM 队徽" hidden>
+    <div id="brand"><strong id="title">赛场大屏</strong><div id="subtitle"></div></div>
+    <div id="contest"></div><strong id="phase"></strong>
+  </header>
+  <main id="stage"><p class="empty">正在读取公开比赛…</p></main>
+  <p id="signal" role="status" hidden></p>
+  <footer>
+    <span id="sync" role="status"></span>
+    <span id="position"></span>
+    <nav aria-label="大屏控制">
+      <button id="theme" type="button">浅色</button>
+      <button id="fullscreen" type="button" hidden>全屏</button>
+      <a id="leave" href="index.html">退出大屏</a>
+    </nav>
+  </footer>
+</body>
+</html>

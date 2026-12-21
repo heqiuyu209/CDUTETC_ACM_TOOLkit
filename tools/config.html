@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>CDUTETC ACM · 外榜配置</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6fa;color:#192940;font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+body:before{content:"";display:block;height:3px;background:linear-gradient(90deg,#1b97d5 33%,#ffe62a 33% 66%,#f43a2e 66%)}
+main{width:min(100% - 28px,990px);margin:auto;padding:30px 0 80px}
+header,nav,.switches{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header img{height:56px}h1{font-size:24px;margin:0}
+h2{font-size:17px;margin:0 0 12px}
+p{margin:4px 0;color:#546881;font-size:14px}
+nav{position:sticky;top:0;background:#f2f6fa;z-index:1;padding:16px 0}
+#import,button{border:1px solid #bbccde;padding:9px 15px;font:inherit;border-radius:7px;color:#145890;background:white;cursor:pointer}
+#download{background:#1165b9;color:white;border-color:#1165b9}
+#status{flex:1;min-width:120px;font-size:14px;overflow-wrap:anywhere}
+.error{color:#b52930}
+section{background:white;border:1px solid #dae4f0;border-radius:12px;margin-bottom:14px;padding:20px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+label{font-size:14px;color:#364d68}
+input,textarea,select{display:block;font:inherit;color:#192940;padding:9px 10px;background:#f9fbff;border:1px solid #cad7e7;border-radius:6px;width:100%;margin-top:4px}
+input[type=checkbox]{display:inline;width:auto;margin-right:6px;accent-color:#1067bf}
+input:invalid{border-color:#d87980}
+.switches{margin-top:16px}
+.row{background:#f5f8fc;padding:14px;margin:10px 0;border-radius:10px}
+.row .fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
+.row button{font-size:13px;margin-top:12px;color:#ab3a42;padding:4px 10px}
+.medals{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
+.medals label{flex:1;min-width:100px}
+button:hover,#import:hover{border-color:#0a61b8}
+@media(max-width:600px){.fields{grid-template-columns:1fr}section{padding:14px}nav{gap:6px}nav button,#import{padding:7px;font-size:14px}#status{flex-basis:100%}header img{height:42px}h1{font-size:19px}main{padding-top:14px}}
+</style>
+</head>
+<body>
+<main>
+<header><img src="../assets/acm.webp" alt=""><div><h1>CDUTETC ACM 外榜配置</h1><p>配置仅在当前浏览器处理。导出的文件放到同步器旁，修改后重启同步器。</p></div></header>
+<nav>
+<button id="import">导入 JSON</button><input type="file" id="file" accept=".json" hidden style="display:none">
+<button id="download" disabled>下载 config.json</button>
+<span id="status" role="status">请导入仓库中的 config.example.json 或现有配置。</span>
+</nav>
+<form id="form" hidden autocomplete="off">
+<section><h2>连接与刷新</h2><div class="fields" id="connection"></div></section>
+<section><h2>比赛品牌</h2><div class="fields" id="branding"></div><div class="switches" id="options"></div>
+<div id="links"></div><button type="button" id="addLink">添加页脚链接</button></section>
+<section><h2>全局奖牌</h2><p>比例填 0 到 1 的小数，例如 0.1 代表 10%。按每种奖牌独立向上取整，并列同奖。</p><div id="medals"></div></section>
+<section><h2>分组与打星</h2><p>多个值用英文逗号分隔。打星 ID 单独设置，请与上游实际组 ID 保持一致。</p>
+<div id="groups"></div><button type="button" id="addGroup">添加组别</button>
+<div id="star" class="fields" style="margin-top:14px"></div></section>
+<section><h2>按场次覆盖</h2><p>场次标识填写 id、shortname 或 cid。未配置的场次沿用公开名称和全局奖牌。</p><div id="contests"></div><button type="button" id="addContest">添加场次</button></section>
+</form>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const form=$('form');
+const groups=$('groups'),contests=$('contests'),links=$('links');
+function message(text,error=false){
+  $('status').className=error?'error':'';
+  $('status').textContent=text;
+}
+function create(tag,root,cls=''){
+  const el=document.createElement(tag);
+  el.className=cls;
+  root.append(el);
+  return el;
+}
+function field(root,name,label,value='',kind='text',required=false){
+  const box=create('label',root);
+  const select=typeof kind==='object';
+  const el=create(select?'select':'input',box);
+  if(select){
+    for(const [key,caption] of Object.entries(kind)) el.add(new Option(caption,key));
+  }else el.type=kind;
+  el.name=name;
+  if(kind==='checkbox') {
+    el.checked=!!value;
+    box.append(label);
+  }else{
+    box.prepend(label);
+    el.value=Array.isArray(value)?value.join(', '):value??'';
+    el.required=required;
+  }
+  return el;
+}
+function number(root,name,label,value,min,max,step=1){
+  const el=field(root,name,label,value,'number',true);
+  Object.assign(el,{min,max,step});
+  return el;
+}
+function row(parent){
+  const item=create('div',parent,'row');
+  const root=create('div',item,'fields');
+  const del=create('button',item);
+  del.type='button';
+  del.textContent='移除';
+  del.onclick=()=>item.remove();
+  return root;
+}
+function medalFields(root,m){
+  const box=create('div',root,'medals');
+  const mode=field(box,'mode','分配方式',m.mode,{ratio:'按比例',count:'固定枚数'});
+  const base=field(box,'base','比例基数',m.base||'solved',{solved:'过题正式队',all:'全部正式队'});
+  const nums=['gold','silver','bronze'].map((k,i)=>number(box,k,['金牌','银牌','铜牌'][i],m[k],0,100000,'any'));
+  mode.onchange=()=>{
+    base.disabled=mode.value==='count';
+    for(const n of nums){n.max=base.disabled?100000:1;n.step=base.disabled?1:'any';}
+  };
+  mode.onchange();
+}
+function group(key='',g={}){
+  const root=row(groups);
+  field(root,'key','组别键',key,'text',true);
+  field(root,'label','显示名',g.label,'text',true);
+  field(root,'ids','组 ID',g.ids);
+  field(root,'names','匹配组名',g.names);
+}
+function contest(key='',c={}){
+  const root=row(contests);
+  field(root,'key','场次标识',key,'text',true);
+  field(root,'kind','类型',c.kind||'custom',{custom:'自定义',test:'测试赛',reg:'普通组',pro:'专业组'});
+  field(root,'label','显示名称',c.label);
+  field(root,'expected_groups','预期组别键',c.expected_groups);
+  const box=create('div',root.parentElement);
+  const use=field(box,'override','独立奖牌',!!c.medals,'checkbox');
+  const override=create('div',box);
+  medalFields(override,c.medals||{mode:'count',gold:1,silver:2,bronze:3});
+  use.onchange=()=>{
+    override.hidden=!use.checked;
+    for(const el of override.querySelectorAll('input')) el.disabled=!use.checked;
+  };
+  use.onchange();
+}
+function link(l={}){
+  const root=row(links);
+  field(root,'label','链接文字',l.label,'text',true);
+  field(root,'url','公开网址',l.url,'url',true);
+}
+function load(c){
+  if(!c?.brand || !Array.isArray(c.brand.links) || !c.groups || !c.contest_overrides || !c.star || !c.medals || !c.base_url) throw Error('请选择完整的外榜配置');
+  for(const id of ['connection','branding','options','medals','groups','star','contests','links']) $(id).replaceChildren();
+  const root=$('connection');
+  field(root,'base_url','DOMjudge 根地址',c.base_url,'url',true);
+  field(root,'contest','锁定比赛，留空自动发现',c.contest);
+  number(root,'interval','同步间隔（秒）',c.interval,1,86400);
+  number(root,'timeout','请求超时（秒）',c.timeout,0.01,120,'any');
+  field(root,'timezone','时区',c.timezone,'text',true);
+  field(root,'exclude_contests','排除比赛',c.exclude_contests);
+  field(root,'exclude_teams','排除队伍',c.exclude_teams);
+  for(const [k,label] of Object.entries({title:'主标题',subtitle:'副标题',footer:'页脚'})) field($('branding'),k,label,c.brand[k]);
+  const opts=$('options');
+  field(opts,'school_logo','校徽',c.brand.school_logo,'checkbox');
+  field(opts,'acm_logo','队徽',c.brand.acm_logo,'checkbox');
+  field($('branding'),'announcement','公开公告（请勿填写裁判信息）',c.announcement||'');
+  field(opts,'queue','已确认匿名提交和判题接口允许公开，开启逐笔队列',c.queue?.enabled===true,'checkbox');
+  number(root,'queue_limit','队列条数',c.queue?.limit??60,20,200);
+  field(opts,'activity','过题动态与动画',c.activity!==false,'checkbox');
+  field(opts,'show_group_rank','组内排名',c.show_group_rank,'checkbox');
+  field(opts,'in_test','测试赛识别打星',c.star.in_test,'checkbox');
+  for(const l of c.brand.links) link(l);
+  medalFields($('medals'),c.medals);
+  for(const pair of Object.entries(c.groups)) group(...pair);
+  for(const pair of Object.entries(c.contest_overrides)) contest(...pair);
+  for(const [k,label] of Object.entries({group_ids:'打星组 ID',keywords:'打星关键词',team_regex:'队名正则'})) field($('star'),k,label,c.star[k]);
+  form.hidden=false;
+  $('download').disabled=false;
+  message('已载入。上线前请核对地址和分组。');
+}
+const el=(root,key)=>root.querySelector('[name="'+key+'"]');
+const val=(root,key)=>el(root,key).value.trim();
+const get=k=>val(form,k);
+const check=k=>el(form,k).checked;
+const list=s=>s.split(/[,，]/).map(x=>x.trim()).filter(Boolean);
+function medals(root){
+  const m={mode:val(root,'mode')};
+  if(m.mode==='ratio')m.base=val(root,'base');
+  for(const k of ['gold','silver','bronze'])m[k]=Number(val(root,k));
+  return m;
+}
+function keyed(root,convert){
+  const result=Object.create(null);
+  for(const r of root.children){
+    const key=val(r,'key');
+    if(!key || Object.hasOwn(result,key) || (root===groups && ['all','official','star'].includes(key))) throw Error('组别或场次键为空、重复或保留字 '+key);
+    result[key]=convert(r);
+  }
+  return result;
+}
+function address(s,base=false){
+  if(!/^https?:\/\//i.test(s)||/[\\\s]/.test(s))throw Error('网址应以 http:// 或 https:// 开头');
+  const u=new URL(s);
+  if(u.username || u.password || (base && /[?#]/.test(s)))throw Error('请移除凭证及根地址中的查询参数或片段');
+  return s;
+}
+function config(){
+  new Intl.DateTimeFormat('zh-CN',{timeZone:get('timezone')});
+  if (get('base_url').replace(/\/+$/,'')==='https://judge.example.org') throw Error('请将示例地址改为实际的 DOMjudge 根地址');
+  const map=keyed(groups,r=>({label:val(r,'label'),ids:list(val(r,'ids')),names:list(val(r,'names'))}));
+  const overrides=keyed(contests,r=>{
+    const c={kind:val(r,'kind'),label:val(r,'label')};
+    const expected=list(val(r,'expected_groups'));
+    if(expected.some(k=>!Object.hasOwn(map,k))) throw Error('预期组别键未定义，请先核对分组');
+    if(expected.length)c.expected_groups=expected;
+    if(el(r,'override').checked)c.medals=medals(r);
+    return c;
+  });
+  return {
+    base_url:address(get('base_url'),true),interval:+get('interval'),timeout:+get('timeout'),timezone:get('timezone'),
+    contest:get('contest')||null,exclude_contests:list(get('exclude_contests')),exclude_teams:list(get('exclude_teams')),
+    brand:{title:get('title'),subtitle:get('subtitle'),footer:get('footer'),school_logo:check('school_logo'),acm_logo:check('acm_logo'),
+      links:[...links.children].map(r=>({label:val(r,'label'),url:address(val(r,'url'))}))},
+    groups:map,star:{group_ids:list(get('group_ids')),keywords:list(get('keywords')),team_regex:get('team_regex'),in_test:check('in_test')},
+    announcement:get('announcement'),queue:{enabled:check('queue'),limit:+get('queue_limit')},
+    show_group_rank:check('show_group_rank'),activity:check('activity'),medals:medals($('medals')),contest_overrides:overrides
+  };
+}
+$('addGroup').onclick=()=>group();
+$('addContest').onclick=()=>contest();
+$('addLink').onclick=()=>link();
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  try{load(JSON.parse((await e.target.files[0].text()).replace(/^\uFEFF/,'')));}
+  catch(err){message('导入失败，请核对 JSON 文件',true);}
+  e.target.value='';
+};
+form.onsubmit=e=>e.preventDefault();
+$('download').onclick=()=>{
+  if(!form.reportValidity())return;
+  try{
+    const blob=new Blob([JSON.stringify(config(),null,2)+'\n'],{type:'application/json'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download='config.json';a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+    message('已生成 config.json，请在同步机运行 --check。');
+  }catch(err){message(err.message,true);}
+};
+if(location.protocol!=='file:')fetch('../config.example.json',{credentials:'omit'}).then(r=>r.json()).then(load).catch(()=>message('请手动导入配置示例。'));
+</script>
+</body>
+</html>

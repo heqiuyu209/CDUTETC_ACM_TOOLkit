@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>投屏控制台 · CDUTETC ACM</title>
+  <link rel="stylesheet" href="/control.css">
+  <script defer src="/control.js"></script>
+</head>
+<body>
+<header>
+  <div class="frame row">
+    <img src="/logo.webp" alt="CDUTETC ACM">
+    <h1>投屏控制台</h1>
+    <span class="tag" id="source">正在连接</span>
+    <div class="push"></div>
+    <a href="/">返回赛务台</a>
+  </div>
+</header>
+<div id="status" role="alert" hidden></div>
+<div class="frame layout">
+  <aside>
+    <div class="row">
+      <h2>教室</h2><span class="push" id="online"></span>
+      <button id="enroll" class="link">＋ 添加教室</button>
+    </div>
+    <button id="listen" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M12 8v4m-7 4v-4h14v4"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/></svg>
+      <span class="push" id="address">连接设置</span>设置
+    </button>
+    <p class="hint" id="networkHint"></p>
+    <div class="row selection">
+      <label><input id="all" type="checkbox"> 全选</label>
+      <span class="push"></span><button id="connected" class="link">只选在线</button>
+    </div>
+    <div id="rooms"></div>
+    <p class="hint">每间教室使用自己的启动文件或专属链接。仅交给对应老师，请勿发到选手群。</p>
+  </aside>
+
+  <main>
+    <section class="toolbar row">
+      <strong id="targets" class="push">未选择教室</strong>
+      <button id="interrupt" class="gold" data-target>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h5l11-5v15L8 14H3zm5 0v5m-3 0 2 6h3l-2-6m14-4v3"/></svg>
+        插播公告
+      </button>
+      <button data-op="resume" data-target>恢复播放</button>
+      <button data-op="pause" data-target>暂停轮播</button>
+      <button data-op="blank" data-target>黑屏</button>
+      <button data-op="refresh" data-target>刷新终端</button>
+    </section>
+    <section class="editor">
+      <div class="row">
+        <h2 class="push">选择画面</h2>
+        <select id="contest" aria-label="比赛场次"><option value="">自动选场</option></select>
+        <select id="theme" aria-label="画面主题"><option value="dark">深色主题</option><option value="light">浅色主题</option></select>
+      </div>
+      <div id="scenes" role="group" aria-label="画面示意图"></div>
+      <div class="row options">
+        <label data-for="combo board">榜单滚速
+          <input id="speed" type="number" value="28" min="0" max="120" required> 像素/秒
+          <span class="hint">填 0 停止滚动</span>
+        </label>
+        <label data-for="combo">榜单宽度 <input id="split" type="number" min="45" max="80" value="65" required> %</label>
+        <div data-for="welcome notice poster" hidden class="full">
+          <label for="text" id="textLabel"></label>
+          <textarea id="text" rows="2" maxlength="300"></textarea>
+        </div>
+        <div data-for="poster" hidden class="full">
+          <div class="row">
+            <button id="upload">上传素材</button>
+            <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" hidden>
+            <select id="media" class="push" aria-label="素材库"></select>
+            <button id="discard" class="link danger">删除素材</button>
+          </div>
+          <p class="hint">支持 PNG、JPEG、WebP、GIF、MP4 和 WebM，单个文件最多 64 MiB。</p>
+          <div class="composer">
+            <div id="preview">
+              <div id="picture">选择或上传素材</div>
+              <div id="overlay"><div id="caption"></div><div id="time"><small>比赛剩余时间</small>02:30:00</div></div>
+            </div>
+            <div class="adjust">
+              <label><input type="checkbox" id="countdown" checked> 叠加比赛倒计时</label>
+              <div class="row">
+                <label>字号 <input id="size" type="number" min="2" max="20" value="7" required> vw</label>
+                <label>颜色 <input id="color" type="color" value="#ffffff"></label>
+              </div>
+              <div class="row">
+                <label>横向 <input id="x" type="number" min="0" max="100" value="50" required> %</label>
+                <label>纵向 <input id="y" type="number" min="0" max="100" value="50" required> %</label>
+              </div>
+              <p class="hint">拖动预览中的文字调整位置。时间为示例，投放时按比赛时间倒计时。</p>
+              <div class="row">
+                <button id="preload" data-target>预加载素材</button>
+                <button id="release" data-target class="link">取消预加载</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="row delivery">
+        <label><input id="schedule" type="checkbox"> 定时投放</label>
+        <input id="at" aria-label="投放时间" type="datetime-local" step="1" required hidden>
+        <span class="push"></span>
+        <button id="add">＋ 加入轮播</button>
+        <button id="cast" class="primary" data-target>立即投放</button>
+      </div>
+      <p class="hint" id="castHint"></p>
+    </section>
+
+    <section class="deck">
+      <div class="row">
+        <h2>轮播单</h2><span id="duration" class="push hint"></span>
+        <button id="load" class="link">读取所选教室的节目</button>
+        <button id="play" data-target>投放轮播</button>
+      </div>
+      <p id="empty" class="hint">选好画面后点击“加入轮播”，可逐项调整时长和顺序。</p>
+      <ol id="playlist"></ol>
+      <div class="row" id="event" hidden><span class="push" id="pending"></span><button data-op="cancel" data-target>取消定时</button></div>
+    </section>
+  </main>
+</div>
+<template id="room">
+  <article class="room">
+    <label>
+      <span class="row"><input type="checkbox"><b class="push"></b><span class="signal"></span></span>
+      <span class="program"></span>
+      <span class="receipt"></span>
+      <span class="detail"></span>
+      <span class="error"></span>
+    </label>
+    <div class="row">
+      <button data-action="start">下载 .bat</button>
+      <button data-action="copy">复制链接</button>
+      <button data-action="revoke" class="link">重置链接</button>
+    </div>
+  </article>
+</template>
+<dialog id="network">
+  <form id="rebind">
+    <h2>教室连接设置</h2>
+    <p>选择老师电脑所在局域网对应的本机 IPv4 地址。仅本机模式可用于单机演练。</p>
+    <div class="row">
+      <select id="host" class="push" aria-label="本机地址" required></select>
+      <label>端口 <input type="number" id="port" value="18765" min="1024" max="65535" required></label>
+    </div>
+    <p class="hint">更换地址或端口后，请重新分发启动文件或链接，并让老师重新打开。</p>
+    <div class="row end"><button type="button" data-close>取消</button><button id="bind" class="primary">应用设置</button></div>
+  </form>
+</dialog>
+<dialog id="notice">
+  <h2>插播公告</h2>
+  <p id="recipients"></p>
+  <textarea rows="4" maxlength="300" id="announcement" aria-label="插播公告正文" placeholder="请输入要投放的通知" required></textarea>
+  <p class="hint">公告会暂时覆盖画面。点击“恢复播放”可继续原节目。</p>
+  <div class="row end"><button data-close>取消</button><button id="send" class="primary" data-target>插播公告</button></div>
+</dialog>
+<div id="feedback" role="status" hidden></div>
+</body>
+</html>

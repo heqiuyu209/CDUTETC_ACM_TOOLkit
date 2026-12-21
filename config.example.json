@@ -1,0 +1,41 @@
+{
+  "base_url": "https://judge.example.org",
+  "interval": 15,
+  "timeout": 8,
+  "timezone": "Asia/Shanghai",
+  "contest": null,
+  "exclude_contests": ["demo"],
+  "exclude_teams": ["exteam"],
+  "brand": {
+    "title": "成都理工大学工程技术学院程序设计竞赛",
+    "subtitle": "CDUTETC ACM 集训队",
+    "school_logo": true,
+    "acm_logo": true,
+    "footer": "© CDUTETC ACM · 成都理工大学工程技术学院 ACM 集训队",
+    "links": []
+  },
+  "groups": {
+    "A1": {"label": "普通组", "ids": ["A1"], "names": ["普通组", "Regular"]},
+    "A2": {"label": "专业组", "ids": ["A2"], "names": ["专业组", "Professional"]},
+    "A3": {"label": "打星组", "ids": ["A3"], "names": ["打星组", "Star"]}
+  },
+  "star": {
+    "group_ids": ["A3"],
+    "keywords": ["打星", "星号", "star", "非正式"],
+    "team_regex": "^[*★☆]|[*★☆]$|[（(]打星[）)]|\\[star\\]",
+    "in_test": false
+  },
+  "show_group_rank": false,
+  "queue": {"enabled": false, "limit": 60},
+  "announcement": "",
+  "activity": true,
+  "medals": {"mode": "ratio", "base": "solved", "gold": 0.1, "silver": 0.2, "bronze": 0.3},
+  "contest_overrides": {
+    "test": {"kind": "test", "label": "测试赛"},
+    "reg": {"kind": "reg", "label": "普通组 / 打星组", "expected_groups": ["A1", "A3"]},
+    "pro": {
+      "kind": "pro", "label": "专业组", "expected_groups": ["A2"],
+      "medals": {"mode": "count", "gold": 1, "silver": 2, "bronze": 3}
+    }
+  }
+}
